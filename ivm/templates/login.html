@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>RFID Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+*{box-sizing:border-box}
+
+body{
+margin:0;
+font-family:'Segoe UI',sans-serif;
+background:#eef4ff;
+color:#000;
+}
+
+/* HEADER */
+header{
+background:#2563eb;
+color:white;
+padding:16px;
+text-align:center;
+font-size:22px;
+font-weight:600;
+}
+
+/* CONTAINER */
+.container{
+max-width:1200px;
+margin:auto;
+padding:20px;
+}
+
+/* SEARCH */
+.search{
+width:100%;
+padding:12px;
+border-radius:8px;
+border:1px solid #ccc;
+margin-bottom:20px;
+font-size:14px;
+}
+
+/* LAYOUT */
+.row{
+display:grid;
+grid-template-columns:2fr 1fr;
+gap:20px;
+}
+
+/* TABLE */
+.table-box{
+background:white;
+border-radius:10px;
+overflow:hidden;
+box-shadow:0 2px 8px rgba(0,0,0,0.08);
+}
+
+table{
+width:100%;
+border-collapse:collapse;
+}
+
+th{
+background:#f1f5f9;
+padding:12px;
+font-size:14px;
+}
+
+td{
+padding:12px;
+text-align:center;
+border-bottom:1px solid #e2e8f0;
+}
+
+tr:hover{
+background:#f8fafc;
+}
+
+/* NAME INPUT */
+.name-input{
+padding:6px;
+border-radius:6px;
+border:1px solid #ccc;
+width:140px;
+text-align:center;
+}
+
+/* STATUS */
+.dot{
+width:10px;
+height:10px;
+border-radius:50%;
+display:inline-block;
+margin-right:6px;
+}
+
+.green{background:#16a34a}
+.red{background:#ef4444}
+
+/* BUTTON */
+.delete{
+background:#ef4444;
+color:white;
+border:none;
+padding:6px 10px;
+border-radius:6px;
+cursor:pointer;
+}
+
+/* CHART */
+.chart-box{
+background:white;
+border-radius:10px;
+padding:20px;
+box-shadow:0 2px 8px rgba(0,0,0,0.08);
+display:flex;
+justify-content:center;
+align-items:center;
+}
+
+/* RESPONSIVE */
+@media(max-width:900px){
+.row{grid-template-columns:1fr}
+.name-input{width:100px}
+}
+</style>
+</head>
+
+<body>
+
+<header>RFID Smart Inventory</header>
+
+<div class="container">
+
+<input class="search" id="search" placeholder="Search tag..." onkeyup="loadData()">
+
+<div class="row">
+
+<div class="table-box">
+<table id="table"></table>
+</div>
+
+<div class="chart-box">
+<canvas id="chart" style="max-width:300px;"></canvas>
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+let prev={}
+
+async function loadData(){
+let res=await fetch('/data')
+let data=await res.json()
+
+let search=document.getElementById("search").value.toUpperCase()
+
+let html="<tr><th>Name</th><th>Status</th><th>Time</th><th>Sec</th><th>Action</th></tr>"
+
+let f=0,nf=0
+
+for(let epc in data){
+
+if(!epc.includes(search)) continue
+
+let d=data[epc]
+let isFound=d.status=="FOUND"
+
+html+=`<tr>
+<td>
+<input class="name-input" value="${d.name}" onchange="update('${epc}',this.value)">
+<br><small>${epc}</small>
+</td>
+
+<td>
+<span class="dot ${isFound?"green":"red"}"></span>
+${d.status}
+</td>
+
+<td>${d.time}</td>
+<td>${d.seconds}s</td>
+
+<td>
+<button class="delete" onclick="removeTag('${epc}')">Delete</button>
+</td>
+
+</tr>`
+
+if(isFound)f++; else nf++
+}
+
+document.getElementById("table").innerHTML=html
+
+// FIX CHART
+if(window.chart) window.chart.destroy()
+
+window.chart=new Chart(document.getElementById("chart"),{
+type:'doughnut',
+data:{
+labels:["Found","Not Found"],
+datasets:[{
+data:[f,nf],
+backgroundColor:["#16a34a","#ef4444"]
+}]
+},
+options:{
+plugins:{legend:{position:'bottom'}}
+}
+})
+}
+
+async function update(epc,name){
+await fetch('/update',{
+method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({epc,name})
+})
+}
+
+async function removeTag(epc){
+await fetch('/delete',{
+method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({epc})
+})
+}
+
+setInterval(loadData,1000)
+
+</script>
+
+</body>
+</html>

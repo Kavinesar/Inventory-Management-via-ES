@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Embedded system lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{margin:0;font-family:'Segoe UI',sans-serif;background:#eef4ff;color:black;font-weight:bold;}
+header{background:#2563eb;color:white;padding:25px;text-align:center;font-size:32px;font-weight:700;}
+.container{width:95%;margin:auto;padding:20px;}
+input, select{padding:12px;margin:5px 0;border-radius:8px;border:1px solid #ccc;font-size:16px;}
+
+/* ROW LAYOUT */
+.row{
+  display:flex;
+  gap:20px;
+  align-items:flex-start;
+}
+.table-box{
+  background:white;
+  border-radius:15px;
+  box-shadow:0 5px 15px rgba(0,0,0,0.1);
+  flex:4;
+  padding:10px;
+}
+.chart-box{
+  background:white;
+  border-radius:15px;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  box-shadow:0 5px 15px rgba(0,0,0,0.1);
+  padding:20px;
+  flex:1;
+  min-width:250px;
+}
+.chart-box canvas{width:100% !important;height:100% !important;}
+
+/* TABLE */
+table{width:100%;border-collapse:collapse;}
+th,td{padding:12px;font-size:16px;text-align:center;border-bottom:1px solid #eee;cursor:pointer;}
+tr:hover{background:#f8fafc;}
+
+/* DOT STATUS */
+.dot{width:16px;height:16px;border-radius:50%;display:inline-block;margin-right:8px;}
+.green{background:#16a34a;}
+.red{background:#ef4444;}
+
+/* BUTTON */
+.delete{background:#ef4444;color:white;border:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;}
+.export{background:#2563eb;color:white;border:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;}
+
+/* RESPONSIVE */
+@media(max-width:900px){
+  .row{flex-direction:column;}
+  .chart-box{width:100%;margin-top:20px;}
+}
+</style>
+</head>
+<body>
+
+<header>Inventory Management System</header>
+
+<div class="container">
+<input id="search" placeholder="Search by name, tag, or category..." onkeyup="loadData()">
+<select id="statusFilter" onchange="loadData()">
+  <option value="">All Status</option>
+  <option value="FOUND">FOUND</option>
+  <option value="NOT FOUND">NOT FOUND</option>
+</select>
+<button class="export" onclick="exportCSV()">Export CSV</button>
+
+<div class="row">
+  <div class="table-box">
+    <table id="table"></table>
+  </div>
+  <div class="chart-box">
+    <canvas id="chart"></canvas>
+  </div>
+</div>
+</div>
+
+<script>
+let chart;
+let inventoryData = {}; 
+let sortColumn = '';
+let sortAsc = true;
+
+function initChart(){
+  const ctx = document.getElementById("chart").getContext("2d");
+  chart = new Chart(ctx,{
+    type:'doughnut',
+    data:{labels:["Found","Not Found"], datasets:[{data:[1,1], backgroundColor:["#16a34a","#ef4444"],borderWidth:2}]},
+    options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom',labels:{font:{size:16}}}}}
+  });
+}
+
+initChart();
+
+async function fetchData(){
+  try{
+    const res = await fetch('/data');
+    inventoryData = await res.json();
+  }catch(e){
+    console.log("Cannot fetch /data", e);
+    inventoryData = {};
+  }
+}
+
+async function deleteTag(epc){
+  try{
+    await fetch('/delete', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({epc})
+    });
+  }catch(e){console.log("Delete failed", e);}
+}
+
+function sortTable(column){
+  if(sortColumn===column) sortAsc = !sortAsc;
+  else{ sortColumn = column; sortAsc = true;}
+  loadData();
+}
+
+function exportCSV(){
+  let csv = 'EPC,Name,Category,Quantity,Status,Time,Seconds\n';
+  for(let epc in inventoryData){
+    const d = inventoryData[epc];
+    csv += `${epc},${d.name||''},${d.category||''},${d.quantity||1},${d.status||'NOT FOUND'},${d.time||''},${d.seconds||0}\n`;
+  }
+  const blob = new Blob([csv], {type: 'text/csv'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'inventory.csv';
+  link.click();
+}
+
+async function updateField(input){
+  const epc = input.dataset.epc;
+  const field = input.dataset.field; 
+  const value = input.value;
+
+  try{
+    await fetch('/updateField', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({epc, field, value})
+    });
+  }catch(e){console.log("Field update failed", e);}
+}
+
+async function loadData(){
+  await fetchData();
+  const search = document.getElementById("search").value.toUpperCase();
+  const statusFilter = document.getElementById("statusFilter").value;
+  let html = "<tr><th onclick='sortTable(\"name\")'>Name</th><th onclick='sortTable(\"category\")'>Category</th><th onclick='sortTable(\"quantity\")'>Qty</th><th onclick='sortTable(\"status\")'>Status</th><th onclick='sortTable(\"time\")'>Time</th><th>Action</th></tr>";
+
+  let f=0, nf=0;
+  let tableArray = [];
+
+  for(let epc in inventoryData){
+    const d = inventoryData[epc];
+    if(!d) continue;
+    const name = d.name || '';
+    const category = d.category || '';
+    const quantity = d.quantity || 1;
+    const status = d.status || 'NOT FOUND';
+    const time = d.time || '-';
+    const seconds = d.seconds || 0;
+
+    if(!(epc.toUpperCase().includes(search) || name.toUpperCase().includes(search) || category.toUpperCase().includes(search))) continue;
+    if(statusFilter && status !== statusFilter) continue;
+
+    tableArray.push({epc,name,category,quantity,status,time,seconds});
+    if(status==='FOUND') f++; else nf++;
+  }
+
+  if(sortColumn){
+    tableArray.sort((a,b)=>{
+      if(a[sortColumn] < b[sortColumn]) return sortAsc?-1:1;
+      if(a[sortColumn] > b[sortColumn]) return sortAsc?1:-1;
+      return 0;
+    });
+  }
+
+  if(tableArray.length===0) html += "<tr><td colspan='6'>No matching data</td></tr>";
+
+  tableArray.forEach(d=>{
+    html += `<tr>
+      <td><input class="name-input" value="${d.name}" data-epc="${d.epc}" data-field="name" onblur="updateField(this)"><br><small>${d.epc}</small></td>
+      <td><input class="name-input" value="${d.category}" data-epc="${d.epc}" data-field="category" onblur="updateField(this)"></td>
+      <td>${d.quantity}</td>
+      <td><span class="dot ${d.status==='FOUND'?'green':'red'}"></span>${d.status}</td>
+      <td>${d.time}</td>
+      <td><button class="delete" data-epc="${d.epc}">Delete</button></td>
+    </tr>`;
+  });
+
+  document.getElementById("table").innerHTML = html;
+
+  document.querySelectorAll(".delete").forEach(btn=>{
+    btn.onclick = async ()=>{await deleteTag(btn.dataset.epc); loadData();}
+  });
+
+  chart.data.datasets[0].data = (f+nf===0)? [0,1]:[f,nf];
+  chart.update();
+}
+
+loadData();
+setInterval(loadData,1000);
+</script>
+
+</body>
+</html>
